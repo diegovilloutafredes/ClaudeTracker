@@ -135,7 +135,8 @@ struct UsageResponse: Codable, Sendable {
                   let percent = limit.percent else { continue }
             if sevenDaySonnet != nil && label == "Sonnet" { continue }
             let window = ScopedModelWindow(label: label,
-                                           window: UsageWindow(utilization: percent, resetsAt: limit.resetsAt),
+                                           window: UsageWindow(utilization: percent, resetsAt: limit.resetsAt,
+                                                               utilizationPrecise: limit.percentPrecise),
                                            weeklyAllowancePercent: limit.weeklyShare?.allowancePercentOfWeekly)
             if let idx = indexByLabel[label] {
                 if percent > result[idx].window.utilization { result[idx] = window }
@@ -152,6 +153,9 @@ struct UsageResponse: Codable, Sendable {
 struct UsageLimit: Codable, Sendable {
     let kind: String
     let percent: Double?
+    /// `percent` with one decimal (`percent_precise`, first seen 2026-12-07), carried into
+    /// the limit's window for the pace (CT-012).
+    let percentPrecise: Double?
     let resetsAt: String?
     let scope: UsageLimitScope?
     /// Server-side urgency. Observed live: "normal", "warning" (from roughly 70% utilization),
@@ -170,6 +174,7 @@ struct UsageLimit: Codable, Sendable {
         case kind, percent, scope, severity
         case resetsAt = "resets_at"
         case isActive = "is_active"
+        case percentPrecise = "percent_precise"
     }
 
     /// Per-field lenient decode: only `kind` is load-bearing. A wrong-typed value in any
@@ -180,6 +185,7 @@ struct UsageLimit: Codable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = try c.decode(String.self, forKey: .kind)
         percent = (try? c.decodeIfPresent(Double.self, forKey: .percent)) ?? nil
+        percentPrecise = (try? c.decodeIfPresent(Double.self, forKey: .percentPrecise)) ?? nil
         resetsAt = (try? c.decodeIfPresent(String.self, forKey: .resetsAt)) ?? nil
         scope = (try? c.decodeIfPresent(UsageLimitScope.self, forKey: .scope)) ?? nil
         severity = (try? c.decodeIfPresent(String.self, forKey: .severity)) ?? nil
@@ -472,27 +478,39 @@ struct UsageWindow: Codable, Sendable {
     /// Why the window is locked, if the API says it is. Only `null` observed live so far —
     /// **logged (via `usageDiagnostics`), never displayed** until the vocabulary is known.
     let lockedReason: String?
+    /// The same figure with one decimal (`utilization_precise`, first seen 2026-12-07);
+    /// `utilization` was this rounded up in every pair seen. Read only for the pace (CT-012).
+    let utilizationPrecise: Double?
 
     enum CodingKeys: String, CodingKey {
         case utilization
         case resetsAt = "resets_at"
         case lockedReason = "locked_reason"
+        case utilizationPrecise = "utilization_precise"
     }
 
-    init(utilization: Double, resetsAt: String?, lockedReason: String? = nil) {
+    init(utilization: Double, resetsAt: String?, lockedReason: String? = nil, utilizationPrecise: Double? = nil) {
         self.utilization = utilization
         self.resetsAt = resetsAt
         self.lockedReason = lockedReason
+        self.utilizationPrecise = utilizationPrecise
     }
 
-    /// `lockedReason` is lenient: a wrong-typed value must not throw and nil the whole
-    /// window (which would drop its row from the UI). `utilization`/`resetsAt` keep
-    /// their strict semantics.
+    /// `lockedReason` and `utilizationPrecise` are lenient: a wrong-typed value must not
+    /// throw and nil the whole window (which would drop its row from the UI).
+    /// `utilization`/`resetsAt` keep their strict semantics.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         utilization = try c.decode(Double.self, forKey: .utilization)
         resetsAt = try c.decodeIfPresent(String.self, forKey: .resetsAt)
         lockedReason = (try? c.decodeIfPresent(String.self, forKey: .lockedReason)) ?? nil
+        utilizationPrecise = (try? c.decodeIfPresent(Double.self, forKey: .utilizationPrecise)) ?? nil
+    }
+
+    /// What the pace history records: the one-decimal figure when the API gives one, else
+    /// the whole number (CT-012). Everything shown keeps `utilization`.
+    var paceUtilization: Double {
+        utilizationPrecise ?? utilization
     }
 
     /// Parses `resetsAt` into a `Date`, with or without fractional seconds (`IsoDate`).

@@ -639,6 +639,42 @@ final class APIFixtureTests: XCTestCase {
         XCTAssertEqual(weeklySharesSignature(r), "Fable:allow=40,used=4,percent=10 Opus:allow=nil,used=nil,percent=20")
     }
 
+    // MARK: - One-decimal figures (CT-012)
+
+    func testLiveUsage20261207GivesEachWindowItsDecimal() throws {
+        let r = try decode(UsageResponse.self, livePayload("live-usage-2026-12-07.json"))
+        let windows = Dictionary(uniqueKeysWithValues: r.trackedWindows.map { ($0.key, $0.window) })
+        XCTAssertEqual(windows.keys.sorted(), ["five_hour", "scoped.Fable", "seven_day"])
+        // Shown as the whole number, paced on the decimal.
+        XCTAssertEqual(windows["five_hour"]?.utilization, 22)
+        XCTAssertEqual(windows["five_hour"]?.paceUtilization, 21.8)
+        XCTAssertEqual(windows["seven_day"]?.utilization, 23)
+        XCTAssertEqual(windows["seven_day"]?.paceUtilization, 22.5)
+        XCTAssertEqual(windows["scoped.Fable"]?.utilization, 43)
+        XCTAssertEqual(windows["scoped.Fable"]?.paceUtilization, 42.5)
+    }
+
+    func testAMissingOrWrongTypedDecimalLeavesThePaceOnTheWholeNumber() throws {
+        let json = """
+        {
+          "five_hour": {"utilization": 22.0, "utilization_precise": "21.8", "resets_at": null},
+          "seven_day": {"utilization": 23.0, "resets_at": null},
+          "seven_day_sonnet": {"utilization": 5, "utilization_precise": null, "resets_at": null},
+          "limits": [
+            {"kind": "weekly_scoped", "percent": 43, "percent_precise": {"value": 42.5},
+             "scope": {"model": {"display_name": "Fable"}}}
+          ]
+        }
+        """
+        let r = try decode(UsageResponse.self, json)
+        // Each window is still there, and paces on its whole number.
+        XCTAssertEqual(r.fiveHour?.paceUtilization, 22)
+        XCTAssertEqual(r.sevenDay?.paceUtilization, 23)
+        XCTAssertEqual(r.sevenDaySonnet?.paceUtilization, 5)
+        XCTAssertEqual(r.scopedModelWindows.map(\.label), ["Fable"])
+        XCTAssertEqual(r.scopedModelWindows.map(\.window.paceUtilization), [43])
+    }
+
     // MARK: - AccountInfo
 
     func testAccountInfoDecodesMembershipsAndTier() throws {

@@ -319,6 +319,31 @@ final class ClaudeTrackerTests: XCTestCase {
         XCTAssertEqual(vm.activeSubscriptionLabel, "Pro")
     }
 
+    /// The pace history takes a window's one-decimal figure when the payload has one, and the
+    /// whole number otherwise (CT-012): whole numbers move a point at a time, which left slow
+    /// windows with no pace or a rate inflated by one step. Mac-only: the Windows suite
+    /// references Core, not the view model that records the history.
+    @MainActor
+    func testThePaceHistoryRecordsTheDecimal() throws {
+        let json = """
+        {
+          "five_hour": {"utilization": 22.0, "utilization_precise": 21.8, "resets_at": null},
+          "seven_day": {"utilization": 23.0, "resets_at": null},
+          "limits": [{"kind": "weekly_scoped", "percent": 43, "percent_precise": 42.5,
+                      "scope": {"model": {"display_name": "Fable"}}}]
+        }
+        """
+        let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+        let vm = UsageViewModel()
+        let id = UUID()
+        vm.recordHistory(accountID: id, response: response)
+
+        let history = try XCTUnwrap(vm.statesByAccount[id]?.utilizationHistory)
+        XCTAssertEqual(history["five_hour"]?.map { $0.1 }, [21.8])
+        XCTAssertEqual(history["seven_day"]?.map { $0.1 }, [23])
+        XCTAssertEqual(history["scoped.Fable"]?.map { $0.1 }, [42.5])
+    }
+
     // MARK: - Helpers
 
     private func makeInfo(caps: [String], tier: String) -> AccountInfo {

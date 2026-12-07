@@ -91,7 +91,9 @@ extension UsageViewModel {
 
     // MARK: - Pace
 
-    /// Appends the current utilization readings to the rolling history for each window.
+    /// Appends the current utilization readings to the rolling history for each window: the
+    /// one-decimal figure when the payload has one, else the whole number (`paceUtilization`,
+    /// CT-012).
     ///
     /// Readings older than 5 minutes are discarded. The history is cleared first when
     /// `shouldResetPaceHistory` says the window reset: a drop of more than 20 points, or a
@@ -114,7 +116,7 @@ extension UsageViewModel {
         }
 
         for tracked in response.trackedWindows {
-            append(key: tracked.key, utilization: tracked.window.utilization)
+            append(key: tracked.key, utilization: tracked.window.paceUtilization)
         }
     }
 
