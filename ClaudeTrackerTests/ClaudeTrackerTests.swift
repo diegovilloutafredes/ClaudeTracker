@@ -344,7 +344,40 @@ final class ClaudeTrackerTests: XCTestCase {
         XCTAssertEqual(history["scoped.Fable"]?.map { $0.1 }, [42.5])
     }
 
+    /// A weekly row shows the week's pace, so it reads while idle (CT-013). Mac-only, like the
+    /// test above: the Windows suite references Core, not the view model.
+    @MainActor
+    func testAWeeklyRowShowsTheWeeksPace() throws {
+        let vm = try viewModelIdleAt96PercentOfTheWeek()
+        let pace = try XCTUnwrap(vm.pace(for: "seven_day"))
+        XCTAssertEqual(pace.rate, 1.0, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(pace.projectedHours), 4.0, accuracy: 0.01)
+    }
+
+    /// The poll interval keeps every window's 5-minute pace (CT-013): an idle window at 96%
+    /// polls on the 3 s fallback, where the week's pace (4 hours to full) would slow it to 10 s.
+    @MainActor
+    func testThePollIntervalKeepsTheRecentPaceOfAWeeklyWindow() throws {
+        XCTAssertEqual(try viewModelIdleAt96PercentOfTheWeek().computeAdaptiveInterval(), 3)
+    }
+
     // MARK: - Helpers
+
+    /// One signed-in account whose 7-Day window is at 96%, 96 hours into its week, and has not
+    /// moved over the last minute.
+    @MainActor
+    private func viewModelIdleAt96PercentOfTheWeek() throws -> UsageViewModel {
+        let reset = ISO8601DateFormatter().string(from: Date().addingTimeInterval(72 * 3600))
+        let json = #"{"seven_day": {"utilization": 96.0, "resets_at": "\#(reset)"}}"#
+        let vm = UsageViewModel()
+        let account = Account(label: "Work")
+        vm.accounts = [account]
+        vm.activeAccountID = account.id
+        vm.statesByAccount[account.id, default: .init()].usage = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+        let now = Date()
+        vm.statesByAccount[account.id]?.utilizationHistory["seven_day"] = [(now.addingTimeInterval(-60), 96), (now, 96)]
+        return vm
+    }
 
     private func makeInfo(caps: [String], tier: String) -> AccountInfo {
         let org = AccountOrganization(capabilities: caps, rateLimitTier: tier, ravenType: nil)

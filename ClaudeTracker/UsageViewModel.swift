@@ -525,11 +525,13 @@ final class UsageViewModel {
     }
 
     /// Computes the adaptive polling interval from the most urgent tracked window, via the
-    /// pure `adaptivePollInterval(windows:projectedMinutes:now:)` in Models.swift.
-    private func computeAdaptiveInterval() -> TimeInterval {
-        guard let usage else { return 10 }
+    /// pure `adaptivePollInterval(windows:projectedMinutes:now:)` in Models.swift. It reads every
+    /// window's 5-minute pace (CT-013): on a weekly row's pace, the week's average, a weekly
+    /// window near its limit would poll every 10 s whether it was filling or not.
+    func computeAdaptiveInterval() -> TimeInterval {
+        guard let usage, let id = activeAccountID else { return 10 }
         return adaptivePollInterval(windows: usage.trackedWindows,
-                                    projectedMinutes: { self.pace(for: $0)?.projectedHours.map { $0 * 60 } })
+                                    projectedMinutes: { self.recentPace(accountID: id, key: $0)?.projectedHours.map { $0 * 60 } })
     }
 
     // MARK: - Computed State

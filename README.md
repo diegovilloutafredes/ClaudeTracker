@@ -27,7 +27,7 @@ A macOS menu bar app that shows your [Claude AI](https://claude.ai) usage limits
 - Menu bar icon showing the selected window's utilization percentage; icon and badge use a continuous green → yellow → orange → red urgency gradient
 - Subscription badge (Free, Pro, Max 5x, Max 20x, Team, Enterprise)
 - **Charts tab** — historical area + line charts for every window, including per-model limits (e.g. 7-Day Fable), with selectable time ranges (1h / 5h / 24h / 7d / 30d) and hover-interactive crosshair; the filter menu next to the range picker chooses which windows and which charts (utilization / pace / forecast) are shown
-- **Pace indicator** — shows current consumption rate (%/hr) and projected time to full
+- **Pace indicator** — shows the consumption rate (%/hr) and projected time to full; on the weekly windows, from the week's average so far
 - **Pace alerts** — toast/sound notification when a window is projected to fill before it resets; auto-dismissed when pace improves past the warning threshold
 - **Stale data detection** — if a usage window reset while the Mac was asleep, the app detects it on wake and refreshes instead of showing stale high utilization
 - Configurable notifications when a window resets: toast near the menu bar, sound, and system banner

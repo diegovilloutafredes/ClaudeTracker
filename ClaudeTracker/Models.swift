@@ -135,6 +135,42 @@ func computePace(history: [(Date, Double)], lambda: Double = 2.0) -> (rate: Doub
     return (rate, projectedHours)
 }
 
+/// A weekly window's length, in hours: its week begins this long before its reset (CT-013).
+/// On 2026-12-07 `seven_day_breakdown.window_started_at` was exactly 7 days before
+/// `seven_day.resets_at`.
+let weeklyWindowHours = 168.0
+
+/// How far into its week a weekly window first shows a pace, in hours (CT-013): a shorter
+/// average is too little to project over the rest of the week.
+let weeklyPaceMinHours = 24.0
+
+/// The pace of a weekly window from its week so far (CT-013): the percent it has used over
+/// the hours since its week began. Its last five minutes, projected over days, read as running
+/// out long before the reset in any busy spell; the week's own average says whether its
+/// allowance lasts. Nil without a reset ahead, in the week's first day, and at or under
+/// 0.1 %/hr, as for every pace; `projectedHours` is nil at 100.
+func weeklyPace(utilization: Double, resetsAt: Date?, now: Date = Date()) -> (rate: Double, projectedHours: Double?)? {
+    guard let resetsAt, resetsAt > now else { return nil }
+    let hoursIn = weeklyWindowHours - resetsAt.timeIntervalSince(now) / 3600
+    guard hoursIn >= weeklyPaceMinHours else { return nil }
+    let rate = utilization / hoursIn
+    guard rate > 0.1 else { return nil }
+    let remaining = 100.0 - utilization
+    return (rate, remaining > 0 ? remaining / rate : nil)
+}
+
+/// The pace a row shows (CT-013): a weekly window's from its week so far, on its one-decimal
+/// figure, and the 5-Hour window's from its last five minutes of readings. The poll interval
+/// and the pace alerts keep the five-minute pace of every window: they ask what is happening
+/// now.
+func shownPace(for tracked: TrackedWindow, history: [(Date, Double)]?,
+               now: Date = Date()) -> (rate: Double, projectedHours: Double?)? {
+    if tracked.isSevenDay {
+        return weeklyPace(utilization: tracked.window.paceUtilization, resetsAt: tracked.window.resetsAtDate, now: now)
+    }
+    return history.flatMap { computePace(history: $0) }
+}
+
 /// Derives an adaptive update-check interval from recent release dates: half the average
 /// gap between releases, clamped to [4h, 24h]. Falls back to 12h with fewer than two
 /// dates or no positive gaps.

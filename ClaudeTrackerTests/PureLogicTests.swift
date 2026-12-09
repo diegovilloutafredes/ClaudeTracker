@@ -386,6 +386,66 @@ final class PureLogicTests: XCTestCase {
         XCTAssertEqual(PaceBand(projectedHours: 2, hoursToReset: 0), .safe)
     }
 
+    // MARK: - Weekly pace (CT-013)
+
+    /// A whole second, so a reset a whole number of hours away is exactly that many hours.
+    private let weekNow = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    private func hoursAhead(_ hours: Double) -> Date { weekNow.addingTimeInterval(hours * 3600) }
+
+    func testWeeklyPaceIsTheWeeksUseOverTheHoursSinceItBegan() throws {
+        // 96 hours into a week that resets in 72: one vector per band.
+        let cases: [(utilization: Double, rate: Double, projected: Double, band: PaceBand)] = [
+            (48, 0.5, 104, .safe),
+            (60, 0.625, 64, .close),
+            (70, 0.729166667, 41.142857143, .over),
+        ]
+        for c in cases {
+            let pace = try XCTUnwrap(weeklyPace(utilization: c.utilization, resetsAt: hoursAhead(72), now: weekNow))
+            XCTAssertEqual(pace.rate, c.rate, accuracy: 1e-6, "\(c.utilization)%")
+            let projected = try XCTUnwrap(pace.projectedHours)
+            XCTAssertEqual(projected, c.projected, accuracy: 1e-6, "\(c.utilization)%")
+            XCTAssertEqual(PaceBand(projectedHours: projected, hoursToReset: 72), c.band, "\(c.utilization)%")
+        }
+    }
+
+    /// A first day's average is too short to project over the rest of the week.
+    func testWeeklyPaceWaitsForTheWeeksFirstDay() throws {
+        XCTAssertNil(weeklyPace(utilization: 12, resetsAt: hoursAhead(145), now: weekNow))  // 23 hours in
+        let pace = try XCTUnwrap(weeklyPace(utilization: 12, resetsAt: hoursAhead(144), now: weekNow))  // 24 hours in
+        XCTAssertEqual(pace.rate, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(pace.projectedHours), 176, accuracy: 1e-9)
+    }
+
+    func testWeeklyPaceIsNoneWithoutAResetAheadOrAMeasurableRate() {
+        XCTAssertNil(weeklyPace(utilization: 40, resetsAt: nil, now: weekNow))
+        XCTAssertNil(weeklyPace(utilization: 40, resetsAt: hoursAhead(-1), now: weekNow))  // the reset has passed
+        XCTAssertNil(weeklyPace(utilization: 2, resetsAt: hoursAhead(138), now: weekNow))  // 30 hours in: 0.07 %/hr
+    }
+
+    /// A burst in the last two minutes must not reach a weekly row: it takes the week's
+    /// figure, from the window's one-decimal reading (48.0 beside a shown 49).
+    func testShownPaceGivesAWeeklyWindowTheWeeksFigure() throws {
+        let burst: [(Date, Double)] = [(weekNow.addingTimeInterval(-120), 46), (weekNow, 48)]
+        let reset = ISO8601DateFormatter().string(from: hoursAhead(72))
+        let sevenDay = TrackedWindow(key: "seven_day", title: "seven_day",
+                                     window: UsageWindow(utilization: 49, resetsAt: reset, utilizationPrecise: 48),
+                                     isModelScoped: false)
+        XCTAssertEqual(try XCTUnwrap(shownPace(for: sevenDay, history: burst, now: weekNow)).rate, 0.5, accuracy: 1e-9)
+        let fable = window("scoped.Fable", 24, resetsIn: 72 * 3600, now: weekNow, scoped: true)
+        XCTAssertEqual(try XCTUnwrap(shownPace(for: fable, history: burst, now: weekNow)).rate, 0.25, accuracy: 1e-9)
+    }
+
+    func testShownPaceGivesTheFiveHourWindowItsLastFiveMinutes() throws {
+        let fiveHour = window("five_hour", 10.5, resetsIn: 3 * 3600, now: weekNow)
+        // Half a point in a minute is 30 %/hr.
+        let rising: [(Date, Double)] = [(weekNow.addingTimeInterval(-60), 10), (weekNow, 10.5)]
+        XCTAssertEqual(try XCTUnwrap(shownPace(for: fiveHour, history: rising, now: weekNow)).rate, 30, accuracy: 1e-6)
+        let flat: [(Date, Double)] = [(weekNow.addingTimeInterval(-60), 10.5), (weekNow, 10.5)]
+        XCTAssertNil(shownPace(for: fiveHour, history: flat, now: weekNow))
+        XCTAssertNil(shownPace(for: fiveHour, history: nil, now: weekNow))
+    }
+
     // MARK: - Urgency colors
 
     func testUrgencyColorClampsOutOfRangeInputs() {

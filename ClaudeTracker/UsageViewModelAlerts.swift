@@ -148,7 +148,7 @@ extension UsageViewModel {
         }
 
         for (key, name, watched) in candidates {
-            let paceData = pace(accountID: accountID, key: key)
+            let paceData = recentPace(accountID: accountID, key: key)
             let minutes = paceData?.projectedHours.map { $0 * 60 }
             let step = paceAlertStep(watched: watched, warned: s.paceWarned.contains(key),
                                      projectedMinutes: minutes, threshold: paceWarningMinutes)
@@ -164,16 +164,20 @@ extension UsageViewModel {
         statesByAccount[accountID] = s
     }
 
-    /// Returns the current consumption rate and projected time to full for a window of the
-    /// active account. View code calls this; internal callers that have an explicit account
-    /// id should use `pace(accountID:key:)`.
+    /// The pace a row shows for a window of the active account (CT-013, the pure `shownPace`):
+    /// a weekly window's from its week so far, the 5-Hour window's from its last five minutes.
+    /// View code, the menu bar and the charts call this; the poll interval and the pace alerts
+    /// read `recentPace(accountID:key:)`.
     func pace(for key: String) -> (rate: Double, projectedHours: Double?)? {
-        guard let id = activeAccountID else { return nil }
-        return pace(accountID: id, key: key)
+        guard let id = activeAccountID, let state = statesByAccount[id],
+              let tracked = state.usage?.trackedWindows.first(where: { $0.key == key }) else { return nil }
+        return shownPace(for: tracked, history: state.utilizationHistory[key])
     }
 
-    /// Variant that explicitly targets a specific account's history bucket.
-    private func pace(accountID: UUID, key: String) -> (rate: Double, projectedHours: Double?)? {
+    /// The pace of a window of the account from its last five minutes of readings: what the poll
+    /// interval and the pace alerts read for every window, weekly ones included (CT-013),
+    /// because they ask what is happening now.
+    func recentPace(accountID: UUID, key: String) -> (rate: Double, projectedHours: Double?)? {
         guard let history = statesByAccount[accountID]?.utilizationHistory[key] else { return nil }
         return computePace(history: history, lambda: 2.0)
     }
@@ -182,13 +186,19 @@ extension UsageViewModel {
     /// 30-day pruning, and the 8640-point cap (all in the pure `appendPrunedDataPoint`).
     func appendDataPoint(accountID: UUID, response: UsageResponse) {
         var s = statesByAccount[accountID] ?? .init()
+        // A point saves the pace its row shows (CT-013), from this response's windows: the
+        // account's `usage` takes the response only after this runs.
+        var paces: [String: Double] = [:]
+        for tracked in response.trackedWindows {
+            paces[tracked.key] = shownPace(for: tracked, history: s.utilizationHistory[tracked.key])?.rate
+        }
         // Recorded regardless of the Charts tab's filter and the Usage tab's per-model
         // toggle: enabling a series later must not present an empty chart.
         var models: [String: Double] = [:]
         var modelPaces: [String: Double] = [:]
         func recordModel(key: String, utilization: Double) {
             models[key] = utilization
-            if let rate = pace(accountID: accountID, key: key)?.rate { modelPaces[key] = rate }
+            if let rate = paces[key] { modelPaces[key] = rate }
         }
         for tracked in response.trackedWindows where tracked.isModelScoped {
             recordModel(key: tracked.key, utilization: tracked.window.utilization)
@@ -198,8 +208,8 @@ extension UsageViewModel {
             timestamp: Date(),
             fiveHour: response.fiveHour?.utilization,
             sevenDay: response.sevenDay?.utilization,
-            fiveHourPace: pace(accountID: accountID, key: "five_hour")?.rate,
-            sevenDayPace: pace(accountID: accountID, key: "seven_day")?.rate,
+            fiveHourPace: paces["five_hour"],
+            sevenDayPace: paces["seven_day"],
             // Empty dictionaries would cost bytes in every point stored by an account
             // whose response reports no model-scoped limits.
             models: models.isEmpty ? nil : models,
