@@ -215,10 +215,22 @@ struct SettingsView: View {
         if let update = viewModel.updates.availableUpdate {
             updateAvailableContent(update)
         } else {
-            Button(viewModel.updates.isCheckingForUpdates ? "Checking…" : "Check for Updates") {
-                viewModel.updates.checkForUpdates()
+            HStack(spacing: 10) {
+                Button(viewModel.updates.isCheckingForUpdates ? "Checking…" : "Check for Updates") {
+                    viewModel.updates.checkForUpdates(byHand: true)
+                }
+                .disabled(viewModel.updates.isCheckingForUpdates)
+                if let check = viewModel.updates.lastCheck {
+                    Text(updateCheckText(check, now: Date(), use24Hour: viewModel.use24HourTime))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            .disabled(viewModel.updates.isCheckingForUpdates)
+            // The answer to a press appears beside the button VoiceOver is on: say it.
+            .onChange(of: viewModel.updates.lastCheck) { _, check in
+                guard let check, check.byHand else { return }
+                announceToVoiceOver(updateCheckText(check, now: Date(), use24Hour: viewModel.use24HourTime))
+            }
         }
     }
 

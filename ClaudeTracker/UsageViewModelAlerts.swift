@@ -137,21 +137,26 @@ extension UsageViewModel {
         }
 
         var s = statesByAccount[accountID] ?? .init()
-        var candidates = response.trackedWindows.map { (key: $0.key, name: $0.title, watched: isWatched($0)) }
+        let now = Date()
+        var candidates = response.trackedWindows.map { tracked in
+            (key: tracked.key, name: tracked.title, watched: isWatched(tracked),
+             minutesToReset: tracked.window.resetsAtDate.map { $0.timeIntervalSince(now) / 60 })
+        }
         // A window that left the response (a scoped limit entry gone, or a built-in window
         // the API nulled out — Team orgs null `five_hour` when idle) is cleared like an
         // unwatched one. Its warned flag used to linger when no toast was showing
         // (sound-only alerts), so the window never warned again once it came back.
         let present = Set(candidates.map(\.key))
         for key in Set(s.paceToastIDs.keys).union(s.paceWarned).subtracting(present).sorted() {
-            candidates.append((key: key, name: key, watched: false))
+            candidates.append((key: key, name: key, watched: false, minutesToReset: nil))
         }
 
-        for (key, name, watched) in candidates {
+        for (key, name, watched, minutesToReset) in candidates {
             let paceData = recentPace(accountID: accountID, key: key)
             let minutes = paceData?.projectedHours.map { $0 * 60 }
             let step = paceAlertStep(watched: watched, warned: s.paceWarned.contains(key),
-                                     projectedMinutes: minutes, threshold: paceWarningMinutes)
+                                     projectedMinutes: minutes, minutesToReset: minutesToReset,
+                                     warningMinutes: paceWarningMinutes)
             if step.dismiss, let tid = s.paceToastIDs.removeValue(forKey: key) {
                 ToastWindowController.shared.dismiss(id: tid)
             }

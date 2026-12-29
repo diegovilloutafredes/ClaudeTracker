@@ -402,6 +402,17 @@
         }
       }
     },
+    "Couldn't check. Last tried: %@": {
+      "comment": "Settings, beside Check for Updates: the last check failed. The time it ended, e.g. 14:13, or with the date on another day (CT-014)",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo comprobar. Último intento: %@"
+          }
+        }
+      }
+    },
     "Couldn't install v%@ automatically — open Settings to install it": {
       "localizations": {
         "es": {
@@ -1161,6 +1172,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hasta el %@ del límite semanal"
+          }
+        }
+      }
+    },
+    "Up to date. Last checked: %@": {
+      "comment": "Settings, beside Check for Updates: the last check found nothing newer. The time it ended, e.g. 14:13, or with the date on another day (CT-014)",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al día. Última comprobación: %@"
           }
         }
       }

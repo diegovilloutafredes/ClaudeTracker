@@ -96,7 +96,7 @@ final class UsageViewModel {
     var toastPermanent: Bool = false {
         didSet { guard toastPermanent != oldValue else { return }; UserDefaults.standard.set(toastPermanent, forKey: PrefKey.toastPermanent) }
     }
-    var paceToastEnabled: Bool = false {
+    var paceToastEnabled: Bool = true {
         didSet { guard paceToastEnabled != oldValue else { return }; UserDefaults.standard.set(paceToastEnabled, forKey: PrefKey.paceToastEnabled) }
     }
     var paceSoundEnabled: Bool = false {
@@ -123,7 +123,8 @@ final class UsageViewModel {
     var notifyPace: Bool = false {
         didSet { guard notifyPace != oldValue else { return }; UserDefaults.standard.set(notifyPace, forKey: PrefKey.notifyPace) }
     }
-    /// Threshold in minutes: fire the pace alert when projected full time drops below this value.
+    /// Threshold in minutes: fire the pace alert when projected full time drops below this value,
+    /// or below the time left to the reset when that is shorter.
     var paceWarningMinutes: Double = 30 {
         didSet { guard paceWarningMinutes != oldValue else { return }; UserDefaults.standard.set(paceWarningMinutes, forKey: PrefKey.paceWarningMinutes) }
     }
@@ -319,7 +320,7 @@ final class UsageViewModel {
         notifyPace     = UserDefaults.standard.object(forKey: PrefKey.notifyPace)           as? Bool ?? false
         let savedWarning = UserDefaults.standard.double(forKey: PrefKey.paceWarningMinutes)
         paceWarningMinutes = savedWarning > 0 ? savedWarning : 30
-        paceToastEnabled   = UserDefaults.standard.object(forKey: PrefKey.paceToastEnabled) as? Bool ?? false
+        paceToastEnabled   = UserDefaults.standard.object(forKey: PrefKey.paceToastEnabled) as? Bool ?? true
         let savedPaceDuration = UserDefaults.standard.double(forKey: PrefKey.paceToastDuration)
         paceToastDuration  = savedPaceDuration > 0 ? savedPaceDuration : 5.0
         paceToastPermanent = UserDefaults.standard.object(forKey: PrefKey.paceToastPermanent) as? Bool ?? false

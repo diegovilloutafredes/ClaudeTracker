@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
 
+/// Has VoiceOver say `text`: for what appears where its cursor is not.
+@MainActor
+func announceToVoiceOver(_ text: String) {
+    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+        .announcement: text,
+        .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
+}
+
 /// Displays floating toast notifications stacked near the top-right corner of the screen.
 ///
 /// Each call to `show()` appends a new `NSPanel` below any already-visible toasts.
@@ -59,10 +68,7 @@ final class ToastWindowController {
         }
 
         // The panel is non-activating, so VoiceOver never moves to it: announce the text.
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: "\(title). \(message)",
-            .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
+        announceToVoiceOver("\(title). \(message)")
 
         guard !permanent else { return id }
 

@@ -531,13 +531,17 @@ struct PaceAlertStep: Equatable, Sendable {
 }
 
 /// The pace-alert state machine for one window. It warns at most once per concerning
-/// episode (projected to fill within `threshold` minutes). Once the projection clears the
-/// threshold the toast goes, but the window re-arms only past 1.25× the threshold, or when
-/// the projection disappears: the 5-minute regression jitters, and re-arming at the exact
-/// boundary would re-fire toast and sound every few polls. An unwatched window, and one
+/// episode: projected to fill within the threshold, the shorter of `warningMinutes` and the
+/// time left to the reset (CT-014), so a window that resets first never warns. Without a
+/// reset time (`minutesToReset` nil) the chosen minutes alone decide. Once the projection
+/// clears the threshold the toast goes, but the window re-arms only past 1.25× the threshold,
+/// or when the projection disappears: the 5-minute regression jitters, and re-arming at the
+/// exact boundary would re-fire toast and sound every few polls. An unwatched window, and one
 /// that left the response, is cleared outright so it can warn again later.
-func paceAlertStep(watched: Bool, warned: Bool, projectedMinutes: Double?, threshold: Double) -> PaceAlertStep {
+func paceAlertStep(watched: Bool, warned: Bool, projectedMinutes: Double?,
+                   minutesToReset: Double?, warningMinutes: Double) -> PaceAlertStep {
     guard watched else { return PaceAlertStep(dismiss: true, warned: false) }
+    let threshold = min(warningMinutes, minutesToReset ?? .infinity)
     if let minutes = projectedMinutes, minutes < threshold {
         return PaceAlertStep(fire: !warned, warned: true)
     }
@@ -839,7 +843,7 @@ struct AccountState: Sendable {
     /// Window keys for which a pace alert has already fired in the current window period.
     var paceWarned: Set<String> = []
     /// Active pace-alert toast IDs keyed by window key, so they can be dismissed when pace
-    /// improves past the warning threshold.
+    /// improves past the warning threshold or the reset would come first.
     var paceToastIDs: [String: UUID] = [:]
     /// Throttles `usageHistory` snapshots to ≤1 every 5 minutes.
     var lastHistoryTimestamp: Date? = nil

@@ -48,6 +48,36 @@ func parseGitHubReleases(_ data: Data, currentVersion: String) -> (update: Updat
     return (UpdateInfo(version: remote, releaseURL: releaseUrl, downloadURL: zip.url, signatureURL: signature.url), dates)
 }
 
+/// How an update check ended, for the line beside "Check for Updates" (CT-014).
+struct UpdateCheck: Equatable, Sendable {
+    /// False when the check brought no list of releases: no connection, no answer in time, a
+    /// status other than 200, or an answer with no release in it, such as an error page.
+    let succeeded: Bool
+    let endedAt: Date
+    /// True when the button started it: VoiceOver is told that answer and no other.
+    let byHand: Bool
+
+    /// `releaseDates` as `parseGitHubReleases` read them, empty when no answer came: every
+    /// release has a date, so without one there was no release.
+    init(releaseDates: [Date], endedAt: Date, byHand: Bool) {
+        succeeded = !releaseDates.isEmpty
+        self.endedAt = endedAt
+        self.byHand = byHand
+    }
+}
+
+/// The line beside "Check for Updates" (CT-014): what the check found and the minute it ended,
+/// with the date once that was another day.
+func updateCheckText(_ check: UpdateCheck, now: Date, use24Hour: Bool,
+                     calendar: Calendar = .current, locale: Locale = .current) -> String {
+    // Cut to the minute here: `resetTimeText` rounds to the nearest, which can be ahead of the clock.
+    let minute = Date(timeIntervalSinceReferenceDate: (check.endedAt.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+    let time = resetTimeText(reset: minute, now: now, use24Hour: use24Hour, includeDate: true,
+                             calendar: calendar, locale: locale)
+    return String(format: check.succeeded ? String(localized: "Up to date. Last checked: %@")
+                                          : String(localized: "Couldn't check. Last tried: %@"), time)
+}
+
 /// Public half of the release-signing key, whose private half lives only in the maintainer's
 /// Keychain (`scripts/update-signing.swift`). Compiled in rather than read from Info.plist:
 /// a tampered bundle is exactly what it defends against. Rotating it means a release whose
@@ -178,6 +208,8 @@ enum UpdateDownloadState {
 final class UpdateService {
     var availableUpdate: UpdateInfo? = nil
     var isCheckingForUpdates = false
+    /// The last check that ended since the launch, whatever started it (CT-014).
+    private(set) var lastCheck: UpdateCheck?
     var updateDownloadState: UpdateDownloadState = .idle
     // Default ON — installs stay current with zero interaction; opt out in Settings.
     var autoUpdate: Bool = true {
@@ -228,13 +260,19 @@ final class UpdateService {
 
     /// Fetches the last 10 GitHub releases, checks for a newer version, and updates the adaptive
     /// check interval from the release cadence. Safe to call multiple times — debounced by
-    /// `isCheckingForUpdates`.
-    func checkForUpdates() {
+    /// `isCheckingForUpdates`. However it ends, the result is left in `lastCheck`; `byHand` says
+    /// that the button asked for it.
+    func checkForUpdates(byHand: Bool = false) {
         guard !isCheckingForUpdates else { return }
         if case .failed = updateDownloadState { updateDownloadState = .idle }
         isCheckingForUpdates = true
         Task {
-            defer { isCheckingForUpdates = false }
+            // Still empty on every way out that brought no list of releases.
+            var releaseDates: [Date] = []
+            defer {
+                lastCheck = UpdateCheck(releaseDates: releaseDates, endedAt: Date(), byHand: byHand)
+                isCheckingForUpdates = false
+            }
             guard let url = URL(string: "https://api.github.com/repos/diegovilloutafredes/ClaudeTracker/releases?per_page=10") else { return }
             var req = URLRequest(url: url)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -254,6 +292,8 @@ final class UpdateService {
 
             let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
             let (update, dates) = parseGitHubReleases(data, currentVersion: current)
+            releaseDates = dates
+            if dates.isEmpty { AppLogger.shared.error("update check failed: no release in the answer") }
 
             if let update = update.map({ installableUpdate($0, signatureRejectedVersion: signatureRejectedVersion) }) {
                 availableUpdate = update

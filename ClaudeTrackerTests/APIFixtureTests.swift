@@ -911,6 +911,18 @@ final class APIFixtureTests: XCTestCase {
         XCTAssertEqual(dates, [])
     }
 
+    /// Only a list with a release in it can say that the app is up to date (CT-014).
+    func testAnAnswerWithNoReleaseInItIsAFailedCheck() {
+        func succeeded(_ answer: String) -> Bool {
+            let dates = parseGitHubReleases(Data(answer.utf8), currentVersion: "1.0.0").releaseDates
+            return UpdateCheck(releaseDates: dates, endedAt: Date(), byHand: false).succeeded
+        }
+        XCTAssertFalse(succeeded(#"{"message": "API rate limit exceeded"}"#))
+        XCTAssertFalse(succeeded("<html><body>Error</body></html>"))
+        XCTAssertFalse(succeeded("[]"))
+        XCTAssertTrue(succeeded(#"[{"tag_name": "v1.0.0", "published_at": "2026-05-01T00:00:00Z"}]"#))
+    }
+
     func testParseReleasesHandlesUpdateWithoutZipAsset() {
         let json = """
         [{"tag_name": "v9.0.0", "html_url": "https://github.com/x/y/releases/tag/v9.0.0",

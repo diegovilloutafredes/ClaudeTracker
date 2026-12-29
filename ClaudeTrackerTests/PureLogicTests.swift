@@ -332,36 +332,66 @@ final class PureLogicTests: XCTestCase {
 
     // MARK: - Pace alert state machine
 
+    /// One poll of the rule, warning at 30 minutes: the minutes to full and to the reset.
+    private func paceStep(watched: Bool = true, warned: Bool, full: Double?, reset: Double?) -> PaceAlertStep {
+        paceAlertStep(watched: watched, warned: warned, projectedMinutes: full, minutesToReset: reset, warningMinutes: 30)
+    }
+
     func testPaceAlertFiresOncePerConcerningEpisode() {
-        let first = paceAlertStep(watched: true, warned: false, projectedMinutes: 20, threshold: 30)
+        let first = paceStep(warned: false, full: 20, reset: nil)
         XCTAssertEqual(first, PaceAlertStep(fire: true, warned: true))
-        let second = paceAlertStep(watched: true, warned: true, projectedMinutes: 15, threshold: 30)
+        let second = paceStep(warned: true, full: 15, reset: nil)
         XCTAssertEqual(second, PaceAlertStep(warned: true))
     }
 
     func testPaceAlertDismissesButStaysWarnedInsideTheHysteresisBand() {
         // 35 min clears the 30-min threshold but not 1.25× (37.5): re-arming here would
         // re-fire toast and sound every few polls as the regression jitters.
-        XCTAssertEqual(paceAlertStep(watched: true, warned: true, projectedMinutes: 35, threshold: 30),
-                       PaceAlertStep(dismiss: true, warned: true))
+        XCTAssertEqual(paceStep(warned: true, full: 35, reset: nil), PaceAlertStep(dismiss: true, warned: true))
     }
 
     func testPaceAlertRearmsPastTheHysteresisBandOrWhenPaceVanishes() {
-        XCTAssertEqual(paceAlertStep(watched: true, warned: true, projectedMinutes: 40, threshold: 30),
-                       PaceAlertStep(dismiss: true, warned: false))
-        XCTAssertEqual(paceAlertStep(watched: true, warned: true, projectedMinutes: nil, threshold: 30),
-                       PaceAlertStep(dismiss: true, warned: false))
+        XCTAssertEqual(paceStep(warned: true, full: 40, reset: nil), PaceAlertStep(dismiss: true, warned: false))
+        XCTAssertEqual(paceStep(warned: true, full: nil, reset: nil), PaceAlertStep(dismiss: true, warned: false))
     }
 
     func testPaceAlertClearsAnUnwatchedWindow() {
         // Also how a window that left the response is cleared, so it can warn if it returns.
-        XCTAssertEqual(paceAlertStep(watched: false, warned: true, projectedMinutes: 10, threshold: 30),
+        XCTAssertEqual(paceStep(watched: false, warned: true, full: 10, reset: nil),
                        PaceAlertStep(dismiss: true, warned: false))
     }
 
     func testPaceAlertStaysQuietBelowTheThreshold() {
-        XCTAssertEqual(paceAlertStep(watched: true, warned: false, projectedMinutes: 35, threshold: 30),
-                       PaceAlertStep(warned: false))
+        XCTAssertEqual(paceStep(warned: false, full: 35, reset: nil), PaceAlertStep(warned: false))
+    }
+
+    func testPaceAlertFiresOnlyWhenTheWindowFillsBeforeItsReset() {
+        XCTAssertTrue(paceStep(warned: false, full: 22, reset: 28).fire)
+        XCTAssertFalse(paceStep(warned: false, full: 22, reset: 15).fire)
+        // A fill that lands exactly on the reset is on track, as in `PaceBand`.
+        XCTAssertFalse(paceStep(warned: false, full: 20, reset: 20).fire)
+        // Without a reset time the chosen minutes alone decide.
+        XCTAssertTrue(paceStep(warned: false, full: 22, reset: nil).fire)
+        // The reset has passed: nothing fires, and a toast still showing goes.
+        XCTAssertFalse(paceStep(warned: false, full: 22, reset: -1).fire)
+        XCTAssertTrue(paceStep(warned: true, full: 22, reset: -1).dismiss)
+    }
+
+    func testPaceAlertWarnsAgainAfterTheResetCameFirstForAWhile() {
+        let first = paceStep(warned: false, full: 18, reset: 20)
+        XCTAssertEqual(first, PaceAlertStep(fire: true, warned: true))
+        // 18 minutes is past 1.25× the 14 to the reset (17.5), so it re-arms.
+        let eased = paceStep(warned: first.warned, full: 18, reset: 14)
+        XCTAssertEqual(eased, PaceAlertStep(dismiss: true, warned: false))
+        XCTAssertEqual(paceStep(warned: eased.warned, full: 5, reset: 10), PaceAlertStep(fire: true, warned: true))
+    }
+
+    func testPaceAlertStaysWarnedJustPastTheReset() {
+        let first = paceStep(warned: false, full: 18, reset: 20)
+        XCTAssertEqual(first, PaceAlertStep(fire: true, warned: true))
+        let near = paceStep(warned: first.warned, full: 16, reset: 14)
+        XCTAssertEqual(near, PaceAlertStep(dismiss: true, warned: true))
+        XCTAssertEqual(paceStep(warned: near.warned, full: 12, reset: 13), PaceAlertStep(warned: true))
     }
 
     // MARK: - PaceBand
@@ -890,6 +920,31 @@ final class PureLogicTests: XCTestCase {
         let midnight = cal.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 0, minute: 0))!
         let text = resetTimeText(reset: midnight.addingTimeInterval(-0.4), now: now, use24Hour: true, calendar: cal, locale: enUS)
         XCTAssertEqual(normalizedTime(text), "Thu 00:00")
+    }
+
+    // MARK: - The update check's answer (CT-014)
+
+    /// The line beside "Check for Updates" for a check that ended on Sat, Dec 26 at 14:13:40,
+    /// read later in December.
+    private func updateCheckLine(releaseDates: [Date] = [.distantPast], readOn day: Int = 26, use24Hour: Bool = true) -> String {
+        let cal = gmtCalendar()
+        let ended = cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 14, minute: 13, second: 40))!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 23, minute: 0))!
+        let check = UpdateCheck(releaseDates: releaseDates, endedAt: ended, byHand: false)
+        return normalizedTime(updateCheckText(check, now: now, use24Hour: use24Hour, calendar: cal, locale: enUS))
+    }
+
+    func testUpdateCheckTextGivesTheMinuteInWhichTheCheckEnded() {
+        let upToDate = String(localized: "Up to date. Last checked: %@")
+        // 14:13:40 is still 14:13: rounded to the nearest minute it would be ahead of the clock.
+        XCTAssertEqual(updateCheckLine(), String(format: upToDate, "14:13"))
+        XCTAssertEqual(updateCheckLine(use24Hour: false), String(format: upToDate, "2:13 PM"))
+        XCTAssertEqual(updateCheckLine(readOn: 27), String(format: upToDate, "Sat, Dec 26 at 14:13"))
+    }
+
+    func testUpdateCheckTextAfterAFailedCheckNeverSaysUpToDate() {
+        XCTAssertEqual(updateCheckLine(releaseDates: []),
+                       String(format: String(localized: "Couldn't check. Last tried: %@"), "14:13"))
     }
 
     func testPrefers24HourClockByLocale() {
