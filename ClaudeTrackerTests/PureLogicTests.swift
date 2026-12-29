@@ -1108,6 +1108,52 @@ final class AtomicInstallTests: XCTestCase {
         XCTAssertEqual(installDestination(runningBundle: running, fallback: fallback), fallback)
     }
 
+    // MARK: - relaunchScript
+
+    /// The old copy is a `sleep`, and every other command the script can reach is a stand-in in a
+    /// folder of its own: a script that went by the app's name would close the copy installed here.
+    func testRelaunchScriptOpensTheNewCopyOnceTheOldOneHasEndedAndAsksAgainWhenRefused() throws {
+        let tools = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tools) }
+        for real in ["/bin/sleep", "/usr/bin/seq"] {
+            let url = URL(fileURLWithPath: real)
+            try FileManager.default.createSymbolicLink(at: tools.appendingPathComponent(url.lastPathComponent), withDestinationURL: url)
+        }
+        let standIns = [
+            "pgrep": "echo pgrep >> \"$CALLS\"; exit 1",
+            "pkill": "echo pkill >> \"$CALLS\"; exit 1",
+            // Says whether the old copy was still there, and refuses the first time.
+            "open": """
+            kill -0 "$OLD" 2>/dev/null && old=running || old=ended
+            echo "open $1, old copy $old" >> "$CALLS"
+            [ -e "$CALLS.refused" ] || { : > "$CALLS.refused"; exit 1; }
+            """
+        ]
+        for (name, body) in standIns {
+            let url = tools.appendingPathComponent(name)
+            try "#!/bin/bash\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        let calls = tools.appendingPathComponent("calls")
+        let script = tools.appendingPathComponent("relaunch.sh")
+        try relaunchScript.write(to: script, atomically: true, encoding: .utf8)
+
+        let old = Process()
+        old.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        old.arguments = ["1"]
+        try old.run()
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/bash")
+        relaunch.arguments = [script.path, "/Applications/New Copy.app", String(old.processIdentifier)]
+        relaunch.environment = ["PATH": tools.path, "CALLS": calls.path, "OLD": String(old.processIdentifier)]
+        try relaunch.run()
+        relaunch.waitUntilExit()
+
+        let asked = "open /Applications/New Copy.app, old copy ended\n"
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), asked + asked)
+    }
+
     // MARK: - Update signature
 
     func testUpdateSignatureAcceptsTheSignedBytes() throws {

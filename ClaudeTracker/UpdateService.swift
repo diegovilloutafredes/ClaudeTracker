@@ -164,6 +164,26 @@ func installDestination(runningBundle: URL, fallback: URL) -> URL {
     FileManager.default.isWritableFile(atPath: runningBundle.deletingLastPathComponent().path) ? runningBundle : fallback
 }
 
+/// Opens the updated app, `$1`, once the copy it replaces, process `$2`, has ended. By its number,
+/// never by the app's name: `pgrep` leaves out its own ancestors, and the app is this script's
+/// parent, so a wait by name was over at once. Asked for the app while the old copy is closing,
+/// macOS answers for that copy and starts nothing. One still there after ten seconds is told to
+/// end. A request that fails is made again: by then nobody else is left to do it.
+let relaunchScript = """
+#!/bin/bash
+for i in $(seq 1 200); do
+  kill -0 "$2" 2>/dev/null || break
+  [ "$i" -eq 100 ] && kill "$2"
+  sleep 0.1
+done
+sleep 0.3
+for _ in 1 2 3 4 5; do
+  open "$1" && break
+  sleep 0.5
+done
+
+"""
+
 /// Automatic installs of one release that auto-install sets off before it stops trying it by
 /// itself. Counted when they start, so one that is cut short counts too.
 let maxAutoInstallAttempts = 3
@@ -480,27 +500,13 @@ final class UpdateService {
 
                 // Relaunch: try a detached shell script first (works in unsigned release builds).
                 // Fall back to NSWorkspace.open when Process is sandbox-blocked.
-                // The script waits for the old process to actually exit (up to ~10 s, then
-                // pkill as a last resort) before `open` — a fixed sleep raced slow teardowns,
-                // where `open` re-activated the dying instance and the app never came back.
-                let relaunchScript = """
-                #!/bin/bash
-                for _ in $(seq 1 20); do
-                  pgrep -x ClaudeTracker >/dev/null || break
-                  sleep 0.5
-                done
-                pkill -x ClaudeTracker 2>/dev/null
-                sleep 0.3
-                open "$1"
-
-                """
                 let scriptURL = tmpBase.appendingPathComponent("relaunch.sh")
                 var usedScript = false
                 if (try? relaunchScript.write(to: scriptURL, atomically: true, encoding: .utf8)) != nil {
                     let p = Process()
                     p.executableURL = URL(fileURLWithPath: "/bin/bash")
                     // The destination travels as an argument, never spliced into the script.
-                    p.arguments = [scriptURL.path, dest.path]
+                    p.arguments = [scriptURL.path, dest.path, String(ProcessInfo.processInfo.processIdentifier)]
                     usedScript = (try? p.run()) != nil
                 }
                 try await Task.sleep(for: .milliseconds(300))
