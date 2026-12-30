@@ -11,7 +11,7 @@ cd ClaudeTracker
 make generate && open ClaudeTracker.xcodeproj
 ```
 
-Requires macOS 14+, Xcode 15+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from `project.yml` and is **not** committed — run `make generate` (or any `make build`/`run`, which do it for you) before opening it in Xcode. **Edit `project.yml`, never the generated `.xcodeproj`** — your project changes won't survive the next `make generate` otherwise. To add a source file, just create it under `ClaudeTracker/` and regenerate. The app has no runtime dependencies.
+Requires macOS 14+, Xcode 16+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from `project.yml` and is **not** committed — run `make generate` (or any `make build`/`run`, which do it for you) before opening it in Xcode. **Edit `project.yml`, never the generated `.xcodeproj`** — your project changes won't survive the next `make generate` otherwise. To add a source file, just create it under `ClaudeTracker/` and regenerate. The app has no runtime dependencies.
 
 ## Build cycle
 
@@ -48,9 +48,9 @@ cd release/dist && bash install.command
 make tag VERSION=1.2.0
 ```
 
-This checks for a clean working directory, bumps `MARKETING_VERSION` in `project.yml`, commits the change, creates an annotated git tag, and pushes both the commit and the tag. The GitHub Actions release workflow triggers on the tag push and publishes a GitHub Release with the built zip attached.
+This checks for a clean working directory and for the signing key, bumps `MARKETING_VERSION` in `project.yml`, commits the change, creates an annotated git tag, and pushes both the commit and the tag. The GitHub Actions release workflow triggers on the tag push and creates a draft release with the DMG and the ZIP; `make tag` waits for it, signs the ZIP with the key in the maintainer's Keychain, and publishes it. Installed copies refuse an update that key did not sign, so only the maintainer can cut a release.
 
-Release notes are auto-generated from commit messages between tags. Write commit messages as complete sentences describing what changed and why — they become the release changelog.
+The release page links to the commits between the two tags, so the commit messages are the changelog: write them as complete sentences describing what changed and why.
 
 ## Future automation options
 
@@ -62,7 +62,7 @@ The current release process (manual `make tag`) is intentionally simple. If the 
 
 ## Bundle ID note
 
-The app's bundle identifier is `com.claudetracker.app`. UserDefaults keys and the Notification Center identifier are derived from this. If you fork the project and change the bundle ID, update the `UNUserNotificationCenter` category identifier in `UsageViewModel.swift` accordingly.
+The app's bundle identifier is `com.claudetracker.app`, and macOS keeps its settings and sign-ins under that name. If you fork the project and change it in `project.yml`, change it in `SandboxMigration.swift` and `AppLogger.swift` too. A fork also needs its own releases address and signing key in `UpdateService.swift`: with the original ones it would replace itself with this app at its next update.
 
 ## Pull requests
 
@@ -77,4 +77,4 @@ Use the GitHub issue templates. Include:
 - macOS version
 - Whether you're on a Pro, Max, or Team plan
 - Steps to reproduce
-- Any relevant console output (run `Console.app`, filter by `ClaudeTracker`)
+- Any relevant log lines (**Open Logs** in Settings)

@@ -2,8 +2,10 @@
 
 A macOS menu bar app that shows your [Claude AI](https://claude.ai) usage limits in real time — utilization percentages, progress bars, and countdown timers until each window resets.
 
+There is a Windows version too: [ClaudeTracker for Windows](https://github.com/diegovilloutafredes/ClaudeTracker-Windows).
+
 ![macOS](https://img.shields.io/badge/macOS-14%2B-blue)
-![Swift](https://img.shields.io/badge/Swift-5.9-orange)
+![Swift](https://img.shields.io/badge/Swift-5-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## Screenshots
@@ -20,17 +22,17 @@ A macOS menu bar app that shows your [Claude AI](https://claude.ai) usage limits
 
 ## Features
 
-- Live 5-Hour and 7-Day utilization bars with color-coded thresholds (green / orange / red)
-- **Per-model usage** bars (toggleable in Settings) — model-scoped weekly limits reported by the API (e.g. **7-Day Fable**), plus the legacy **7-Day Sonnet** sub-window on accounts that still receive it
+- Live 5-Hour and 7-Day utilization bars, colored from green through yellow and orange to red as they fill
+- **Per-model usage** bars (toggleable in Settings) — model-scoped weekly limits reported by the API (e.g. **7-Day Fable**), plus the legacy **7-Day Sonnet** sub-window on accounts that still receive it; a model that may use only part of the weekly limit says so ("Up to 50% of the weekly limit")
 - **Multi-account** — sign in to multiple Claude accounts and switch between them from the popover header; each account is isolated in its own browser session (no cookie collisions); per-account chart history and pace state
 - Reset countdowns with relative and absolute time ("Resets in 3 hr · 5:30 PM" — AM/PM or 24-hour, configurable in Settings); 7-day windows add the full date when the reset isn't today ("Resets in 6 days · Thu, Jul 9 at 17:00")
-- Menu bar icon showing the selected window's utilization percentage; icon and badge use a continuous green → yellow → orange → red urgency gradient
-- Subscription badge (Free, Pro, Max 5x, Max 20x, Team, Enterprise)
+- Menu bar icon with the utilization percentage of the window you choose: 5-Hour, 7-Day, or whichever is highest; icon and badge use a continuous green → yellow → orange → red urgency gradient
+- Subscription badge (Free, Pro, Max 5x, Max 20x, Team, Enterprise), and at the foot of the popover the day the plan renews or ends
 - **Charts tab** — historical area + line charts for every window, including per-model limits (e.g. 7-Day Fable), with selectable time ranges (1h / 5h / 24h / 7d / 30d) and hover-interactive crosshair; the filter menu next to the range picker chooses which windows and which charts (utilization / pace / forecast) are shown
 - **Pace indicator** — shows the consumption rate (%/hr) and projected time to full; on the weekly windows, from the week's average so far
 - **Pace alerts** — toast/sound notification when a window is projected to fill before it resets; auto-dismissed when pace improves past the warning threshold or the reset would come first
 - **Stale data detection** — if a usage window reset while the Mac was asleep, the app detects it on wake and refreshes instead of showing stale high utilization
-- Configurable notifications when a window resets: toast near the menu bar, sound, and system banner
+- Configurable notifications when a window resets: a toast near the menu bar and a sound
   - Toast duration slider (1-30 s) or permanent mode until dismissed
 - **Launch at login** — registers itself as a login item on first run so it's always in the menu bar after a reboot (opt out in Settings; removing it in System Settings → Login Items is respected too)
 - **Auto-update** — periodically checks GitHub Releases on an adaptive schedule (based on historical release cadence), checks again on wake from sleep, and auto-installs new versions after a short countdown (**on by default** — opt out in Settings), verifying each update's Ed25519 signature before installing; shows a banner in the popover and a toast when a new version is found
@@ -38,11 +40,12 @@ A macOS menu bar app that shows your [Claude AI](https://claude.ai) usage limits
 - **Diagnostic logs** — rolling file log at `~/Library/Logs/ClaudeTracker/`; open directly from Settings
 - Adaptive polling — the refresh rate speeds up automatically as usage or pace climbs; nothing to configure
 - No API key required — uses your existing claude.ai browser session
+- In English and Spanish, following the Mac's language
 
 ## Requirements
 
 - macOS 14 Sonoma or later
-- Xcode 15 or later (build from source only)
+- Xcode 16 or later (build from source only)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) — `brew install xcodegen` (build from source only)
 - An active [Claude](https://claude.ai) account (Pro, Max, Team, or Enterprise)
 
@@ -75,7 +78,7 @@ Go to [Releases](https://github.com/diegovilloutafredes/ClaudeTracker/releases) 
 
 ### Updates
 
-Nothing to do — the app checks GitHub Releases on launch, on wake from sleep, and on an adaptive schedule, and installs new versions automatically (a toast shows a ~10 s countdown first). To review updates manually instead, turn off **Auto-install updates** in Settings; you'll then get a notification and an **Install** button in the popover when a new version is available.
+Nothing to do — the app checks GitHub Releases on launch, on wake from sleep, and on an adaptive schedule, and installs new versions automatically (a toast shows a ~10 s countdown first). To review updates manually instead, turn off **Auto-install updates** in Settings; you'll then get a notification and an **Install** button in the popover when a new version is available. **Check for Updates**, also in Settings, asks right away and says what it found and when.
 
 ### Build from source
 
@@ -109,12 +112,12 @@ make release \
 
 ### First launch
 
-1. Click the menu bar icon (shows a percentage, or `--` when not signed in)
+1. Click the menu bar icon (shows a percentage, or `–` when not signed in)
 2. Click **Add a Claude account** — a browser window opens with claude.ai
 3. Sign in normally; the app detects the session cookie automatically
 4. The window closes and usage data loads within a few seconds
 
-To add a second account, open the popover and click the chevron next to the header → **Add account**. Switching between accounts pivots the menu bar label, popover content, and charts to the selected account; each account's polling, pace history, and reset notifications are tracked independently.
+To add a second account, open **Settings** and click **Add account**. From then on, a menu in the popover's header switches between them and adds more. Switching between accounts pivots the menu bar label, popover content, and charts to the selected account; each account's polling, pace history, and reset notifications are tracked independently.
 
 ## How it works
 
@@ -126,17 +129,25 @@ Each Claude account gets its own `WKWebsiteDataStore(forIdentifier:)`, so cookie
 
 | File | Responsibility |
 |---|---|
-| `ClaudeTrackerApp.swift` | App entry point, `MenuBarExtra` scene, composed menu bar image |
+| `ClaudeTrackerApp.swift` | App entry point, `MenuBarExtra` and Settings scenes |
 | `ClaudeAPIService.swift` | Hidden `WKWebView` for API calls (per-account `WKWebsiteDataStore(forIdentifier:)`); login page loading and cookie polling |
-| `UsageViewModel.swift` | Published state, polling timer, per-account state buckets, UserDefaults persistence, notification dispatch, stale data detection, account add/switch/remove lifecycle |
-| `UpdateService.swift` | In-app updates: GitHub-release checking, adaptive schedule, and auto-install (download → unzip → replace → relaunch) |
-| `Models.swift` | Codable structs for API responses; `Account` + `AccountStore` + per-account `AccountState`; `MenuBarWindow` display enum; `UpdateInfo`; `computePace()` + pure helpers (`adaptiveCheckInterval`, `isWindowReset`, `windowIsStale`) |
+| `UsageViewModel.swift` | Observable state, polling loop, per-account state buckets, UserDefaults persistence, stale data detection |
+| `UsageViewModelAccounts.swift` | Accounts: add, switch, rename, remove, and each one's saved chart history |
+| `UsageViewModelAlerts.swift` | Reset detection, pace history, and the toasts and sounds they set off |
+| `UsageViewModelMenuBar.swift` | The menu bar image: icon, percentage, and pace in one `NSImage` |
+| `UpdateService.swift` | In-app updates: GitHub-release checking, adaptive schedule, and auto-install (download → verify → unzip → replace → relaunch) |
+| `APIModels.swift` | Codable types for the API's answers, decoded field by field so one surprise can't hide the rest |
+| `Models.swift` | `Account` + `AccountStore` + per-account `AccountState`; preference keys; the pure functions behind pace, reset detection, polling, and colors |
 | `LoginView.swift` | `NSViewRepresentable` wrapping the API web view; `LoginWindowController` |
 | `ToastWindowController.swift` | Floating `NSPanel`-based toast, positioned near the top-right corner |
 | `MenuBarView.swift` | Popover content — scalable progress bars (incl. per-model rows), reset countdowns, update banner, account picker |
+| `UsageWindowView.swift` | One window's row: percentage, bar, reset line, pace |
 | `MenuBarChartsView.swift` | Charts tab — per-window utilization, pace, and forecast charts; time-range picker and content filter menu |
-| `SettingsView.swift` | Accounts list (rename / switch / remove), update checker, popup scale, notification and refresh settings |
+| `PopoverResizer.swift` | Keeps the popover in place while its content changes size |
+| `SharedViews.swift` | Subscription badge and segmented picker |
+| `SettingsView.swift` | Accounts list (rename / switch / remove), update checker, display and alert settings |
 | `AppLogger.swift` | Rolling file logger (`~/Library/Logs/ClaudeTracker/`); also writes to `os.log` |
+| `SandboxMigration.swift` | One-time move of settings and sign-ins from the days the app was sandboxed |
 
 ## Disclaimer
 

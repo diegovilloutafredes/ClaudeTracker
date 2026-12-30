@@ -58,6 +58,6 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Console output (if any)
-      description: Open Console.app, filter by `ClaudeTracker`, and paste relevant lines here.
+      label: Log lines (if any)
+      description: Press Open Logs in Settings, and paste the relevant lines here.
       render: shell
