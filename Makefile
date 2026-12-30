@@ -21,7 +21,7 @@ APPLE_TEAM_ID  ?=
 # CI override: make build SIGNING_FLAGS="CODE_SIGNING_ALLOWED=NO"
 SIGNING_FLAGS ?= CODE_SIGN_IDENTITY="-"
 
-.PHONY: release build test lint run clean tag publish dmg zip sign notarize staple generate
+.PHONY: release build test lint run clean tag publish dmg zip sign notarize staple generate screenshots
 
 # ── Full release pipeline ─────────────────────────────────────────────────────
 
@@ -145,6 +145,21 @@ run: build
 	@rm -rf /Applications/$(APP)
 	@cp -R $(BUILD_DIR)/$(APP) /Applications/$(APP)
 	@open /Applications/$(APP)
+
+# ── README pictures ──────────────────────────────────────────────────────────
+
+# Draws docs/screenshots/ from the app's own views, with made-up accounts and usage
+# (scripts/screenshots/main.swift). The running app and its settings are left alone.
+SHOTS = release/Screenshots.app/Contents
+
+screenshots:
+	@echo "==> Drawing the README pictures..."
+	@mkdir -p $(SHOTS)/MacOS $(SHOTS)/Resources
+	@cp scripts/screenshots/Info.plist $(SHOTS)/
+	@xcrun xcstringstool compile ClaudeTracker/Localizable.xcstrings --output-directory $(SHOTS)/Resources
+	@xcrun --sdk macosx swiftc -swift-version 5 -target $$(uname -m)-apple-macos14.0 -o $(SHOTS)/MacOS/screenshots \
+	  $(filter-out %/ClaudeTrackerApp.swift,$(wildcard ClaudeTracker/*.swift)) scripts/screenshots/main.swift
+	@$(SHOTS)/MacOS/screenshots docs/screenshots -AppleLanguages "(en)" -AppleLocale en_US
 
 # ── Release tagging ──────────────────────────────────────────────────────────
 
