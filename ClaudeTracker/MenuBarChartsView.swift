@@ -82,6 +82,15 @@ func downsample(_ pairs: [(Date, Double)], buckets: Int, over domain: ClosedRang
     return result
 }
 
+/// The average in a chart's stats row and for VoiceOver. A percentage's is rounded here, since
+/// it is shown whole; a rate's is not (`rates`), since its unit picks the decimals and a weekly
+/// pace is mostly under 1 %/hr (CT-017).
+func chartAverage(_ values: [Double], rates: Bool) -> Double {
+    guard !values.isEmpty else { return 0 }
+    let average = values.reduce(0, +) / Double(values.count)
+    return rates ? average : average.rounded()
+}
+
 /// Hour:minute axis/hover labels for spans under ~a day; abbreviated month + day beyond.
 /// The hour cycle is pinned to the Time format setting so chart times match the reset line.
 private func chartAxisFormat(forSpan span: TimeInterval, use24Hour: Bool) -> Date.FormatStyle {
@@ -493,7 +502,7 @@ private struct MiniChartView: View {
         // Stats and hover read every sample; only the drawn marks are downsampled.
         let values = pairs.map { $0.1 }
         let peak = values.max() ?? 0
-        let avg = values.isEmpty ? 0.0 : values.reduce(0, +) / Double(values.count)
+        let avg = chartAverage(values, rates: paceRateUnit != nil)
         let color: Color = accent ?? urgencyColor(min((values.last ?? 0) / 100.0, 1.0))
         let span = xDomain.upperBound.timeIntervalSince(xDomain.lowerBound)
         let xFormat = chartAxisFormat(forSpan: span, use24Hour: use24Hour)
@@ -514,7 +523,7 @@ private struct MiniChartView: View {
                 Spacer()
                 if !values.isEmpty {
                     Text(String(format: String(localized: "%@  pk %@  avg %@"),
-                                nowLabel, format(peak), format(avg.rounded())))
+                                nowLabel, format(peak), format(avg)))
                         .font(sf(9))
                         .foregroundStyle(.secondary)
                 }
@@ -572,7 +581,7 @@ private struct MiniChartView: View {
                 .accessibilityLabel(Text(LocalizedStringKey(label)))
                 // The stats row abbreviates ("pk", "avg"); VoiceOver gets the words.
                 .accessibilityValue(Text(String(format: String(localized: "now %@, peak %@, average %@"),
-                                                format(values.last ?? 0), format(peak), format(avg.rounded()))))
+                                                format(values.last ?? 0), format(peak), format(avg))))
             }
         }
     }

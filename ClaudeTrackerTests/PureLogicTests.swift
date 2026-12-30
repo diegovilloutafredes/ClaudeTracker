@@ -224,6 +224,17 @@ final class PureLogicTests: XCTestCase {
         XCTAssertEqual(plotted.map { $0.0 }, pairs.map { $0.0 })
     }
 
+    func testChartAverageRoundsAPercentageAndLeavesARateAlone() {
+        // A weekly pace: rounded to a whole number first, this read "1.0%/hr", above its peak.
+        let pace = chartAverage([0.5, 0.6, 0.7], rates: true)
+        XCTAssertEqual(PaceRateUnit.perHour.format(pace), "0.6%/hr")
+        XCTAssertEqual(PaceRateUnit.perMinute.format(pace), "0.010%/min")
+        // A percentage is shown whole, and a half goes up.
+        XCTAssertEqual(chartAverage([20, 50, 30], rates: false), 33)
+        XCTAssertEqual(chartAverage([12, 13], rates: false), 13)
+        XCTAssertEqual(chartAverage([], rates: true), 0)
+    }
+
     // MARK: - Chart history append/prune/cap
 
     private func point(_ date: Date, _ v: Double = 50) -> UsageDataPoint {
